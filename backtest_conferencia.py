@@ -16,53 +16,17 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 
+from quant import walk_forward, tabela_por_fase, GRADE, CUSTO
+
 DADOS = 'dados/recorte_1924_1935.csv'
-CUSTO = 0.003
 TREINO, ANO_INI, ANO_FIM = 5, 1924, 1935
-GRADE = [(c, l) for c in range(3, 16) for l in range(30, 71)]          # 533 combinações
 
 df = pd.read_csv(DADOS, parse_dates=['Date']).rename(columns={'Close_Price': 'Close'})
 df = df[(df.Date.dt.year >= ANO_INI) & (df.Date.dt.year <= ANO_FIM)].reset_index(drop=True)
 df['Year'] = df.Date.dt.year
 
-
-def sharpe(r):
-    s = r.std()
-    return r.mean() / s * np.sqrt(252) if s else 0.0          # anualização com 252 dias
-
-
-def retornos(janela, curta, longa):
-    close = janela['Close']
-    sinal = pd.Series(np.where(close.rolling(curta).mean() > close.rolling(longa).mean(), 1, 0), index=janela.index)
-    r_dia = close.pct_change().fillna(0)
-    trocas = sinal.diff().abs().fillna(0)
-    estrategia = sinal.shift(1).fillna(0) * r_dia - trocas * CUSTO   # sinal de hoje vale para amanhã
-    return sinal, estrategia, r_dia
-
-
-anos = sorted(df.Year.unique())
-linhas, serie_estr, serie_bh, datas = [], [], [], []
-for i in range(len(anos) - TREINO):
-    treino = df[df.Year.between(anos[i], anos[i + TREINO - 1])]
-    teste = df[df.Year == anos[i + TREINO]]
-    c, l = max(GRADE, key=lambda p: sharpe(retornos(treino, *p)[1]))
-    sinal, est, bh = retornos(teste, c, l)
-    eq = (1 + est).cumprod(); eq_bh = (1 + bh).cumprod()
-    linhas.append({
-        'Ano': anos[i + TREINO], 'Sharpe': sharpe(est), 'Sharpe B&H': sharpe(bh),
-        'Ret. estr.': eq.iloc[-1] - 1, 'Ret. B&H': eq_bh.iloc[-1] - 1,
-        'DD máx.': ((eq - eq.cummax()) / eq.cummax()).min(),
-        'CAGR': eq.iloc[-1] ** (252 / len(eq)) - 1, 'Vol.': est.std() * np.sqrt(252), 'Vol. B&H': bh.std() * np.sqrt(252),
-        'Trades': int((sinal.diff().abs() == 1).sum()),
-        'Dias compr. (%)': 100 * sinal.shift(1).fillna(0).mean(), 'Parâm.': f'MA{c}/{l}'})
-    serie_estr += list(est); serie_bh += list(bh); datas += list(teste.Date)
-
-t2 = pd.DataFrame(linhas)
-fases = {'Expansão / Crash': [1929], 'Contração': [1930, 1931, 1932, 1933], 'Recuperação': [1934, 1935]}
-t3 = pd.DataFrame([{'Fase': f, 'Sharpe médio': t2[t2.Ano.isin(a)].Sharpe.mean(),
-                    'Vol. média': t2[t2.Ano.isin(a)]['Vol.'].mean(), 'DD médio': t2[t2.Ano.isin(a)]['DD máx.'].mean(),
-                    'Trades médios': t2[t2.Ano.isin(a)].Trades.mean(), 'Vol. B&H média': t2[t2.Ano.isin(a)]['Vol. B&H'].mean(),
-                    'Dias compr. (%)': t2[t2.Ano.isin(a)]['Dias compr. (%)'].mean()} for f, a in fases.items()])
+t2, serie_estr, serie_bh, datas = walk_forward(df, TREINO, GRADE, CUSTO)
+t3 = tabela_por_fase(t2)
 t2.to_csv('resultados/tabela2.csv', index=False); t3.to_csv('resultados/tabela3.csv', index=False)
 pd.set_option('display.width', 200)
 print(t2.round(4).to_string(index=False)); print(); print(t3.round(4).to_string(index=False))

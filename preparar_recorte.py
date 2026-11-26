@@ -8,11 +8,13 @@
 import hashlib
 import pandas as pd
 
+from quant import recortar_periodo
+
 ORIGEM = 'dados/Market_Trend_External.csv'
 SAIDA = 'dados/recorte_1924_1935.csv'
 
 df = pd.read_csv(ORIGEM, parse_dates=['Date'])
-recorte = df[(df['Date'] >= '1924-01-01') & (df['Date'] <= '1935-12-31')]
+recorte = recortar_periodo(df, '1924-01-01', '1935-12-31')
 recorte.to_csv(SAIDA, index=False)
 
 print(f'Observações no recorte: {len(recorte)} (esperado: 3131)')
